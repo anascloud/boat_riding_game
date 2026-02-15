@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Slow Boat Riding Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            touch-action: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            background: #87CEEB;
+        }
+
+        .controls {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+            z-index: 100;
+        }
+
+        .control-row {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .control-btn {
+            width: 60px;
+            height: 60px;
+            background: rgba(255, 255, 255, 0.3);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.1s;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .control-btn:active {
+            background: rgba(255, 255, 255, 0.5);
+            transform: scale(0.95);
+        }
+
+        .control-btn svg {
+            width: 32px;
+            height: 32px;
+            stroke: white;
+            stroke-width: 3;
+            fill: none;
+            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+        }
+
+        .stop-btn {
+            background: rgba(239, 68, 68, 0.4);
+            border-color: rgba(239, 68, 68, 0.6);
+        }
+
+        .stop-btn:active {
+            background: rgba(239, 68, 68, 0.6);
+        }
+
+        .stop-btn svg {
+            fill: white;
+        }
+
+        #score {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 20px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <div id="score">Distance: 0m</div>
+    
+    <div class="controls">
+        <div class="control-row">
+            <button class="control-btn" id="forwardBtn">
+                <svg viewBox="0 0 24 24">
+                    <polyline points="18 15 12 9 6 15"></polyline>
+                </svg>
+            </button>
+        </div>
+        <div class="control-row">
+            <button class="control-btn" id="leftBtn">
+                <svg viewBox="0 0 24 24">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+            </button>
+            <button class="control-btn stop-btn" id="stopBtn">
+                <svg viewBox="0 0 24 24">
+                    <rect x="6" y="6" width="12" height="12"></rect>
+                </svg>
+            </button>
+            <button class="control-btn" id="rightBtn">
+                <svg viewBox="0 0 24 24">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+            </button>
+        </div>
+        <div class="control-row">
+            <button class="control-btn" id="backwardBtn">
+                <svg viewBox="0 0 24 24">
+                    <polyline points="18 9 12 15 6 9"></polyline>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        let windTime = 0;
+
+        // Set canvas size
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // Boat image
+        const boatImage = new Image();
+        boatImage.src = 'boat.png';
+        let boatImageLoaded = false;
+        boatImage.onload = () => {
+            boatImageLoaded = true;
+            console.log('Boat image loaded successfully');
+        };
+        boatImage.onerror = () => {
+            console.error('Failed to load boat image');
+        };
+
+        // Background images
+        const backgrounds = [
+            'r0.jpg',
+            'r1.png',
+            'r2.jpg',
+            'r3.jpg',
+            'r4.png'
+        ];
+
+        const bgImages = [];
+        let imagesLoaded = 0;
+
+        backgrounds.forEach((src, index) => {
+            const img = new Image();
+            img.onload = () => {
+                imagesLoaded++;
+                console.log(`Background ${index} loaded`);
+            };
+            img.onerror = () => {
+                console.error(`Failed to load background: ${src}`);
+            };
+            img.src = src;
+            bgImages.push(img);
+        });
+
+        backgrounds.forEach((src, index) => {
+            const img = new Image();
+            img.crossOrigin = "anonymous";
+            img.onload = () => {
+                imagesLoaded++;
+            };
+            img.src = src;
+            bgImages.push(img);
+        });
+
+        // Game state
+        const game = {
+            boat: {
+                x: canvas.width / 2,
+                y: canvas.height * 0.75,
+                angle: 0,
+                velocityX: 0,
+                velocityY: 0,
+                width: 50,
+                height: 70
+            },
+            background: {
+                y1: 0,
+                y2: -canvas.height,
+                scrollSpeed: 0
+            },
+            controls: {
+                forward: false,
+                backward: false,
+                left: false,
+                right: false
+            },
+            distance: 0,
+            ACCELERATION: 0.08,
+            MAX_SPEED: 1.1,
+            FRICTION: 0.97,
+            ROTATION_SPEED: 2
+        };
+
+        // Control buttons
+        const buttons = {
+            forward: document.getElementById('forwardBtn'),
+            backward: document.getElementById('backwardBtn'),
+            left: document.getElementById('leftBtn'),
+            right: document.getElementById('rightBtn'),
+            stop: document.getElementById('stopBtn')
+        };
+
+        // Event listeners for controls
+        function setupControls() {
+            Object.keys(buttons).forEach(key => {
+                if (key === 'stop') {
+                    buttons[key].addEventListener('touchstart', handleStop);
+                    buttons[key].addEventListener('mousedown', handleStop);
+                } else {
+                    buttons[key].addEventListener('touchstart', (e) => {
+                        e.preventDefault();
+                        game.controls[key] = true;
+                    });
+                    buttons[key].addEventListener('touchend', (e) => {
+                        e.preventDefault();
+                        game.controls[key] = false;
+                    });
+                    buttons[key].addEventListener('mousedown', () => {
+                        game.controls[key] = true;
+                    });
+                    buttons[key].addEventListener('mouseup', () => {
+                        game.controls[key] = false;
+                    });
+                    buttons[key].addEventListener('mouseleave', () => {
+                        game.controls[key] = false;
+                    });
+                }
+            });
+        }
+
+        function handleStop() {
+            game.boat.velocityX = 0;
+            game.boat.velocityY = 0;
+            game.controls.forward = false;
+            game.controls.backward = false;
+            game.controls.left = false;
+            game.controls.right = false;
+        }
+
+        // Draw boat
+        function drawBoat() {
+            const speed = Math.sqrt(game.boat.velocityX ** 2 + game.boat.velocityY ** 2);
+            
+            // Draw tide lines behind boat (when moving)
+            if (speed > 0.3) {
+                ctx.save();
+                ctx.translate(game.boat.x, game.boat.y);
+                ctx.rotate((game.boat.angle * Math.PI) / 180);
+                
+                // Behind boat tide line
+                ctx.strokeStyle = `rgba(255, 255, 255, ${0.3 * (speed / game.MAX_SPEED)})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-8, game.boat.height / 2 + 5);
+                ctx.quadraticCurveTo(-8, game.boat.height / 2 + 20, -12, game.boat.height / 2 + 35);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(8, game.boat.height / 2 + 5);
+                ctx.quadraticCurveTo(8, game.boat.height / 2 + 20, 12, game.boat.height / 2 + 35);
+                ctx.stroke();
+                
+                // Extended thin wake lines
+                ctx.strokeStyle = `rgba(200, 220, 255, ${0.2 * (speed / game.MAX_SPEED)})`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(-15, game.boat.height / 2 + 10);
+                ctx.lineTo(-25, game.boat.height / 2 + 60);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(15, game.boat.height / 2 + 10);
+                ctx.lineTo(25, game.boat.height / 2 + 60);
+                ctx.stroke();
+                
+                ctx.restore();
+            }
+            
+            // Draw circular tides around boat
+            ctx.save();
+            const time = Date.now() / 1000;
+            
+            for (let i = 0; i < 3; i++) {
+                const radius = 35 + i * 15 + (time % 2) * 10;
+                const opacity = (0.15 - i * 0.04) * (1 + speed * 0.3);
+                
+                ctx.strokeStyle = `rgba(255, 255, 255, ${opacity})`;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(game.boat.x, game.boat.y, radius, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            
+            // Additional ripples when moving
+            if (speed > 0.2) {
+                for (let i = 0; i < 2; i++) {
+                    const offset = (time * 2 + i) % 1;
+                    const rippleRadius = 40 + offset * 25;
+                    const rippleOpacity = (0.2 - offset * 0.2) * (speed / game.MAX_SPEED);
+                    
+                    ctx.strokeStyle = `rgba(200, 230, 255, ${rippleOpacity})`;
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.arc(game.boat.x, game.boat.y, rippleRadius, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+            
+            ctx.restore();
+            
+            // Draw the boat
+            ctx.save();
+            ctx.translate(game.boat.x, game.boat.y);
+            ctx.rotate((game.boat.angle * Math.PI) / 180);
+
+            if (boatImageLoaded) {
+                // Draw the boat image
+                ctx.drawImage(
+                    boatImage, 
+                    -game.boat.width / 2, 
+                    -game.boat.height / 2, 
+                    game.boat.width, 
+                    game.boat.height
+                );
+            } else {
+                // Fallback: draw simple boat shape while image loads
+                ctx.fillStyle = '#654321';
+                ctx.beginPath();
+                ctx.moveTo(0, -game.boat.height / 2);
+                ctx.lineTo(game.boat.width / 2, game.boat.height / 2);
+                ctx.lineTo(-game.boat.width / 2, game.boat.height / 2);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#8B6914';
+                ctx.fillRect(-game.boat.width / 2.5, -game.boat.height / 3, game.boat.width / 1.25, game.boat.height / 1.8);
+            }
+
+            // Subtle wake effect directly behind boat
+            if (speed > 0.4) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${0.25 * (speed / game.MAX_SPEED)})`;
+                ctx.beginPath();
+                ctx.ellipse(0, game.boat.height / 2 + 8, game.boat.width / 3, 12, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        // Generate swamp forest background
+        function generateSwampLayer(yOffset, layer) {
+            // Water
+            const waterGradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            waterGradient.addColorStop(0, layer === 0 ? '#4a7c59' : '#3d6b4a');
+            waterGradient.addColorStop(1, layer === 0 ? '#2d5a3f' : '#2a4d36');
+            ctx.fillStyle = waterGradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Trees and vegetation
+            const treeCount = 15 + layer * 5;
+            const seed = Math.floor(yOffset / 500) + layer;
+            
+            for (let i = 0; i < treeCount; i++) {
+                const x = ((i * 1234 + seed * 567) % canvas.width);
+                const y = ((i * 789 + seed * 432) % canvas.height) + yOffset % canvas.height;
+                const size = Math.max(30, 30 + ((i * 345 + seed * 123) % 40));
+                const depth = (i * 567 + seed * 234) % 100 / 100;
+                
+                // Tree trunk
+                ctx.fillStyle = `rgba(${60 + depth * 20}, ${40 + depth * 15}, ${20 + depth * 10}, ${0.6 + depth * 0.3})`;
+                const trunkWidth = Math.max(5, size * 0.3);
+                const trunkHeight = Math.max(10, size * 0.6);
+                ctx.fillRect(x - size * 0.15, y - size * 0.3, trunkWidth, trunkHeight);
+                
+                // Tree foliage (mangrove style)
+                ctx.fillStyle = `rgba(${40 + depth * 30}, ${80 + depth * 40}, ${40 + depth * 20}, ${0.7 + depth * 0.2})`;
+                const foliageRadius = Math.max(10, size * 0.6);
+                ctx.beginPath();
+                ctx.arc(x, y - size * 0.3, foliageRadius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Additional foliage clusters
+                const smallFoliage = Math.max(8, size * 0.4);
+                ctx.beginPath();
+                ctx.arc(x - size * 0.4, y - size * 0.2, smallFoliage, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(x + size * 0.4, y - size * 0.2, smallFoliage, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Roots in water
+                if (depth > 0.5) {
+                    ctx.strokeStyle = `rgba(${80 + depth * 20}, ${60 + depth * 15}, ${40 + depth * 10}, 0.4)`;
+                    ctx.lineWidth = Math.max(2, size * 0.08);
+                    ctx.beginPath();
+                    ctx.moveTo(x - size * 0.2, y);
+                    ctx.lineTo(x - size * 0.3, y + size * 0.5);
+                    ctx.moveTo(x + size * 0.2, y);
+                    ctx.lineTo(x + size * 0.3, y + size * 0.5);
+                    ctx.stroke();
+                }
+            }
+            
+            // Floating vegetation - Lily pads
+            const vegCount = 20;
+            for (let i = 0; i < vegCount; i++) {
+                const x = ((i * 987 + seed * 654) % canvas.width);
+                const y = ((i * 543 + seed * 876) % canvas.height) + yOffset % canvas.height;
+                const vegSize = Math.max(15, 15 + ((i * 234 + seed * 456) % 25));
+                const vegHeight = Math.max(10, vegSize * 0.65);
+                const bobbing = Math.sin(windTime * 0.5 + i) * 1.5;
+                
+                // Lily pad main shape
+                ctx.fillStyle = `rgba(${50 + (i % 25)}, ${90 + (i % 30)}, ${55 + (i % 20)}, ${0.7 + (i % 3) * 0.1})`;
+                ctx.beginPath();
+                ctx.ellipse(x, y + bobbing, vegSize, vegHeight, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Lily pad darker center/detail
+                ctx.fillStyle = `rgba(${40 + (i % 20)}, ${70 + (i % 25)}, ${45 + (i % 15)}, 0.8)`;
+                ctx.beginPath();
+                ctx.ellipse(x, y + bobbing, vegSize * 0.6, vegHeight * 0.6, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // V-shaped notch cut (characteristic of lily pads)
+                ctx.fillStyle = waterGradient;
+                ctx.beginPath();
+                ctx.moveTo(x + vegSize * 0.7, y + bobbing);
+                ctx.lineTo(x + vegSize * 0.9, y + bobbing - vegHeight * 0.3);
+                ctx.lineTo(x + vegSize * 0.9, y + bobbing + vegHeight * 0.3);
+                ctx.closePath();
+                ctx.fill();
+                
+                // Veins on lily pad
+                ctx.strokeStyle = `rgba(${35 + (i % 15)}, ${60 + (i % 20)}, ${40 + (i % 10)}, 0.4)`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x, y + bobbing);
+                ctx.lineTo(x + vegSize * 0.6, y + bobbing);
+                ctx.moveTo(x, y + bobbing);
+                ctx.lineTo(x + vegSize * 0.4, y + bobbing - vegHeight * 0.5);
+                ctx.moveTo(x, y + bobbing);
+                ctx.lineTo(x + vegSize * 0.4, y + bobbing + vegHeight * 0.5);
+                ctx.stroke();
+                
+                // Occasional lotus flower on lily pad
+                if (i % 6 === 0) {
+                    // Flower petals
+                    const petalCount = 6;
+                    const flowerSize = 4;
+                    for (let p = 0; p < petalCount; p++) {
+                        const angle = (p / petalCount) * Math.PI * 2;
+                        const petalX = x + Math.cos(angle) * flowerSize * 0.8;
+                        const petalY = y + bobbing - vegHeight * 0.2 + Math.sin(angle) * flowerSize * 0.8;
+                        
+                        ctx.fillStyle = `rgba(${220 + (p % 35)}, ${160 + (p % 95)}, ${190 + (p % 65)}, 0.9)`;
+                        ctx.beginPath();
+                        ctx.ellipse(petalX, petalY, flowerSize, flowerSize * 0.6, angle, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    
+                    // Flower center
+                    ctx.fillStyle = `rgba(255, 220, 100, 0.95)`;
+                    ctx.beginPath();
+                    ctx.arc(x, y + bobbing - vegHeight * 0.2, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // Draw background
+        function drawBackground() {
+            // Sky gradient
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, canvas.height * 0.3);
+            skyGradient.addColorStop(0, '#6b8e7f');
+            skyGradient.addColorStop(1, '#8ba88f');
+            ctx.fillStyle = skyGradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Generate two layers for seamless scrolling
+            ctx.save();
+            ctx.translate(0, game.background.y1);
+            generateSwampLayer(game.background.y1, 0);
+            ctx.restore();
+            
+            ctx.save();
+            ctx.translate(0, game.background.y2);
+            generateSwampLayer(game.background.y2, 1);
+            ctx.restore();
+            
+            // Water reflection effect
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+            for (let i = 0; i < 5; i++) {
+                const y = (game.background.y1 * 0.5 + i * 100) % canvas.height;
+                ctx.fillRect(0, y, canvas.width, 2);
+            }
+        }
+
+        // Update game physics
+        function update() {
+            const boat = game.boat;
+            const controls = game.controls;
+
+            // Forward/Backward movement
+            if (controls.forward) {
+                const radians = ((boat.angle - 90) * Math.PI) / 180;
+                boat.velocityX += Math.cos(radians) * game.ACCELERATION;
+                boat.velocityY += Math.sin(radians) * game.ACCELERATION;
+            }
+            if (controls.backward) {
+                const radians = ((boat.angle - 90) * Math.PI) / 180;
+                boat.velocityX -= Math.cos(radians) * game.ACCELERATION * 0.6;
+                boat.velocityY -= Math.sin(radians) * game.ACCELERATION * 0.6;
+            }
+
+            // Apply friction
+            boat.velocityX *= game.FRICTION;
+            boat.velocityY *= game.FRICTION;
+
+            // Limit max speed
+            const speed = Math.sqrt(boat.velocityX ** 2 + boat.velocityY ** 2);
+            if (speed > game.MAX_SPEED) {
+                boat.velocityX = (boat.velocityX / speed) * game.MAX_SPEED;
+                boat.velocityY = (boat.velocityY / speed) * game.MAX_SPEED;
+            }
+
+            // Rotation
+            const rotationFactor = Math.min(speed / game.MAX_SPEED, 1);
+            if (controls.left) {
+                boat.angle -= game.ROTATION_SPEED * rotationFactor;
+            }
+            if (controls.right) {
+                boat.angle += game.ROTATION_SPEED * rotationFactor;
+            }
+
+            // Update boat position
+            boat.x += boat.velocityX;
+            boat.y += boat.velocityY;
+
+            // Keep boat within horizontal bounds
+            boat.x = Math.max(boat.width / 2, Math.min(canvas.width - boat.width / 2, boat.x));
+
+            // Keep boat in lower portion of screen
+            boat.y = Math.max(canvas.height * 0.6, Math.min(canvas.height * 0.85, boat.y));
+
+            // Update background scroll
+            game.background.scrollSpeed = -boat.velocityY * 1.5;
+            game.background.y1 += game.background.scrollSpeed;
+            game.background.y2 += game.background.scrollSpeed;
+
+            // Reset background positions for infinite scroll
+            if (game.background.y1 >= canvas.height) {
+                game.background.y1 = game.background.y2 - canvas.height;
+                game.background.currentBg = (game.background.currentBg + 1) % bgImages.length;
+            }
+            if (game.background.y2 >= canvas.height) {
+                game.background.y2 = game.background.y1 - canvas.height;
+                game.background.nextBg = (game.background.nextBg + 1) % bgImages.length;
+            }
+
+            // Update distance
+            if (boat.velocityY < 0) {
+                game.distance += Math.abs(boat.velocityY) * 0.5;
+                scoreEl.textContent = `Distance: ${Math.floor(game.distance)}m`;
+            }
+        }
+
+        // Game loop
+        function gameLoop() {
+            update();
+            drawBackground();
+            drawBoat();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            game.boat.x = canvas.width / 2;
+            game.boat.y = canvas.height * 0.75;
+        });
+
+        // Prevent default touch behavior
+        document.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+        }, { passive: false });
+
+        // Initialize
+        setupControls();
+        gameLoop();
+    </script>
+</body>
+</html>
